@@ -23,6 +23,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 SPA_FOLDERS = (
     "worklist-client",
     "reporting-client",
+    "ihe-aira-client",
     "classroom-client",
     "slicerlive",
     "slicer-mirror",

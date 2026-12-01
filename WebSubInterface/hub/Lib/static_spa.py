@@ -19,6 +19,7 @@ _RESOURCES_DIR = os.path.join(_HUB_DIR, "Resources")
 SPA_CLIENTS = [
     ("worklist-client", "worklist-client"),
     ("reporting-client", "reporting-client"),
+    ("ihe-aira-client", "ihe-aira-client"),
     ("classroom-client", "classroom-client"),
     ("slicerlive", "slicerlive"),
     ("slicer-mirror", "slicer-mirror"),

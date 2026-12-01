@@ -49,6 +49,7 @@ AZURE_REQUIREMENTS_NAME = "requirements-azure.txt"
 CLIENT_SYNC_SPECS = (
     ("worklist-client", "worklist"),
     ("reporting-client", "reporting"),
+    ("ihe-aira-client", "ihe-aira"),
     ("classroom-client", "classroom"),
     ("slicerlive", "slicerlive"),
     ("slicer-mirror", "slicermirror"),
@@ -60,6 +61,7 @@ CLIENT_SYNC_SPECS = (
 MOUNT_PATH_BY_DEST = {
     "worklist-client": "/worklist-client/",
     "reporting-client": "/reporting-client/",
+    "ihe-aira-client": "/ihe-aira-client/",
     "classroom-client": "/classroom-client/",
     "slicerlive": "/slicerlive/",
     "slicer-mirror": "/slicer-mirror/",

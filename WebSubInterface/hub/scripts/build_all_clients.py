@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build sibling SPA clients and sync them into hub/ for Fly / Docker / make_zip.
 
-Required: SlicerWebSub-js (worklist/reporting/classroom), SlicerLive, Viewers (OHIF).
+Required: SlicerWebSub-js (worklist/reporting/ihe-aira/classroom), SlicerLive, Viewers (OHIF).
 Optional: slim, bellehumeur-website (warn and skip if missing).
 
 OHIF always runs ``pnpm run build:slicer-hub`` (PUBLIC_URL=/ohif/). Slim is not
@@ -30,10 +30,11 @@ import sys
 from pathlib import Path
 
 HUB_JS_CLIENTS_REPO = "SlicerWebSub-js"
-HUB_JS_PACKAGES = ("worklist", "reporting", "classroom")
+HUB_JS_PACKAGES = ("worklist", "reporting", "ihe-aira", "classroom")
 JS_DEST = {
     "worklist": "worklist-client",
     "reporting": "reporting-client",
+    "ihe-aira": "ihe-aira-client",
     "classroom": "classroom-client",
 }
 
@@ -41,6 +42,7 @@ JS_DEST = {
 CLIENT_SYNC_SPECS = (
     ("worklist-client", "worklist"),
     ("reporting-client", "reporting"),
+    ("ihe-aira-client", "ihe-aira"),
     ("classroom-client", "classroom"),
     ("slicerlive", "slicerlive"),
     ("slicer-mirror", "slicermirror"),
@@ -49,13 +51,22 @@ CLIENT_SYNC_SPECS = (
     ("website", "website"),
 )
 REQUIRED_SYNC_KEYS = frozenset(
-    {"worklist", "reporting", "classroom", "slicerlive", "slicermirror", "ohif"}
+    {
+        "worklist",
+        "reporting",
+        "ihe-aira",
+        "classroom",
+        "slicerlive",
+        "slicermirror",
+        "ohif",
+    }
 )
 OPTIONAL_SYNC_KEYS = frozenset({"slim", "website"})
 
 DIST_PARTS_UNDER_REPO = {
     "worklist": (),
     "reporting": (),
+    "ihe-aira": (),
     "classroom": (),
     "slicerlive": ("render", "demos", "ira"),
     "slicermirror": ("render", "demos", "slicer-mirror"),
@@ -439,6 +450,7 @@ def run_sync(
     overrides = {
         "worklist": (js_root / "packages" / "worklist") if js_root else None,
         "reporting": (js_root / "packages" / "reporting") if js_root else None,
+        "ihe-aira": (js_root / "packages" / "ihe-aira") if js_root else None,
         "classroom": (js_root / "packages" / "classroom") if js_root else None,
         "slicerlive": (
             (slicerlive_root / Path(*DIST_PARTS_UNDER_REPO["slicerlive"]))
