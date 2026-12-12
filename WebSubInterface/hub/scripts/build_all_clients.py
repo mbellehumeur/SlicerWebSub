@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Build sibling SPA clients and sync them into hub/ for Fly / Docker / make_zip.
 
-Required: SlicerWebSub-js (worklist/reporting/ihe-aira/classroom), SlicerLive, Viewers (OHIF).
-Optional: slim, bellehumeur-website (warn and skip if missing).
+Required (full build): SlicerWebSub-js (worklist/reporting/ihe-aira/classroom/hands-hover/webxr),
+SlicerLive, Viewers (OHIF). Optional: slim, bellehumeur-website (warn and skip if missing).
 
 OHIF always runs ``pnpm run build:slicer-hub`` (PUBLIC_URL=/ohif/). Slim is not
-rebuilt by default (slow, rarely changed); pass ``--build-slim`` to rebuild it.
-Sync still copies an existing slim/build into hub/slim/ when present.
+rebuilt by default on a full build (slow, rarely changed); pass ``--build-slim``
+to rebuild it. Sync still copies an existing slim/build into hub/slim/ when present.
 
 Usage:
     cd WebSubInterface/hub
-    python scripts/build_all_clients.py
-    python scripts/build_all_clients.py --build-slim   # also rebuild slim
+    ./build_clients.sh                         # all clients
+    ./build_clients.sh hands-hover
+    ./build_clients.sh ira
+    ./build_clients.sh worklist ohif
+    ./build_clients.sh --only hands-hover --only ira
+    python scripts/build_all_clients.py --build-slim   # also rebuild slim (full)
     python scripts/build_all_clients.py --skip-build   # sync only
     python scripts/build_all_clients.py --skip-sync    # build only
 
@@ -30,12 +34,34 @@ import sys
 from pathlib import Path
 
 HUB_JS_CLIENTS_REPO = "SlicerWebSub-js"
-HUB_JS_PACKAGES = ("worklist", "reporting", "ihe-aira", "classroom")
+HUB_JS_PACKAGES = (
+    "worklist",
+    "reporting",
+    "ihe-aira",
+    "classroom",
+    "hands-hover",
+    "webxr",
+)
+HUB_JS_SHARED_WORKSPACES = (
+    "@slicer-hub/client",
+    "@slicer-hub/conference-ui",
+    "@slicer-hub/websub-worker-clients",
+)
+HUB_JS_PACKAGE_WORKSPACE = {
+    "worklist": "@slicer-hub/worklist",
+    "reporting": "@slicer-hub/reporting",
+    "ihe-aira": "@slicer-hub/ihe-aira",
+    "classroom": "@slicer-hub/classroom",
+    "hands-hover": "@slicer-hub/hands-hover",
+    "webxr": "@slicer-hub/webxr",
+}
 JS_DEST = {
     "worklist": "worklist-client",
     "reporting": "reporting-client",
     "ihe-aira": "ihe-aira-client",
     "classroom": "classroom-client",
+    "hands-hover": "hands-hover-client",
+    "webxr": "webxr-client",
 }
 
 # (dest under hub, discovery key)
@@ -44,6 +70,8 @@ CLIENT_SYNC_SPECS = (
     ("reporting-client", "reporting"),
     ("ihe-aira-client", "ihe-aira"),
     ("classroom-client", "classroom"),
+    ("hands-hover-client", "hands-hover"),
+    ("webxr-client", "webxr"),
     ("slicerlive", "slicerlive"),
     ("slicer-mirror", "slicermirror"),
     ("slim", "slim"),
@@ -56,6 +84,8 @@ REQUIRED_SYNC_KEYS = frozenset(
         "reporting",
         "ihe-aira",
         "classroom",
+        "hands-hover",
+        "webxr",
         "slicerlive",
         "slicermirror",
         "ohif",
@@ -63,11 +93,30 @@ REQUIRED_SYNC_KEYS = frozenset(
 )
 OPTIONAL_SYNC_KEYS = frozenset({"slim", "website"})
 
+# CLI name → internal sync key
+CLIENT_ALIASES = {
+    "worklist": "worklist",
+    "reporting": "reporting",
+    "ihe-aira": "ihe-aira",
+    "classroom": "classroom",
+    "hands-hover": "hands-hover",
+    "webxr": "webxr",
+    "ira": "slicerlive",
+    "slicerlive": "slicerlive",
+    "slicer-mirror": "slicermirror",
+    "slicermirror": "slicermirror",
+    "ohif": "ohif",
+    "slim": "slim",
+    "website": "website",
+}
+
 DIST_PARTS_UNDER_REPO = {
     "worklist": (),
     "reporting": (),
     "ihe-aira": (),
     "classroom": (),
+    "hands-hover": (),
+    "webxr": (),
     "slicerlive": ("render", "demos", "ira"),
     "slicermirror": ("render", "demos", "slicer-mirror"),
     "slim": ("build",),
@@ -114,6 +163,37 @@ def _npm() -> list[str]:
 
 def _pnpm() -> list[str]:
     return ["pnpm.cmd"] if os.name == "nt" else ["pnpm"]
+
+
+def valid_client_names() -> str:
+    names = sorted(set(CLIENT_ALIASES.keys()))
+    return ", ".join(names)
+
+
+def resolve_selected_clients(names: list[str]) -> set[str]:
+    """Map CLI names to sync keys. Empty input → empty set (meaning all)."""
+    if not names:
+        return set()
+    selected: set[str] = set()
+    unknown: list[str] = []
+    for raw in names:
+        name = raw.strip().lower()
+        key = CLIENT_ALIASES.get(name)
+        if key is None:
+            unknown.append(raw)
+            continue
+        selected.add(key)
+    if unknown:
+        raise ValueError(
+            f"Unknown client(s): {', '.join(unknown)}. "
+            f"Valid names: {valid_client_names()}"
+        )
+    return selected
+
+
+def wants(selected: set[str] | None, key: str) -> bool:
+    """True if key should be built/synced. None/empty selected means all."""
+    return not selected or key in selected
 
 
 def should_include(rel: Path) -> bool:
@@ -296,54 +376,98 @@ def dist_for_key(search_from: Path, key: str, override: Path | None) -> Path:
     raise ValueError(f"Unknown sync key: {key}")
 
 
-def build_hub_js(js_root: Path) -> None:
-    print(f"Building SlicerWebSub-js apps ({js_root}) …")
+def ensure_hub_js_deps(js_root: Path, *, force_install: bool) -> None:
+    node_modules = js_root / "node_modules"
+    if not force_install and node_modules.is_dir():
+        return
     lock = js_root / "package-lock.json"
     if lock.is_file():
         subprocess.run([*_npm(), "ci"], cwd=js_root, check=True)
     else:
         subprocess.run([*_npm(), "install"], cwd=js_root, check=True)
+
+
+def build_hub_js_packages(js_root: Path, packages: tuple[str, ...] | list[str]) -> None:
+    """Build shared workspaces then the given hub-js SPA packages."""
+    pkgs = [p for p in packages if p in HUB_JS_PACKAGE_WORKSPACE]
+    if not pkgs:
+        return
+    print(f"Building SlicerWebSub-js packages ({', '.join(pkgs)}) @ {js_root} …")
+    ensure_hub_js_deps(js_root, force_install=False)
+    for workspace in HUB_JS_SHARED_WORKSPACES:
+        subprocess.run(
+            [*_npm(), "run", "build", "-w", workspace],
+            cwd=js_root,
+            check=True,
+        )
+    for pkg in pkgs:
+        subprocess.run(
+            [*_npm(), "run", "build", "-w", HUB_JS_PACKAGE_WORKSPACE[pkg]],
+            cwd=js_root,
+            check=True,
+        )
+
+
+def build_hub_js(js_root: Path) -> None:
+    print(f"Building SlicerWebSub-js apps ({js_root}) …")
+    ensure_hub_js_deps(js_root, force_install=True)
     subprocess.run([*_npm(), "run", "build:apps"], cwd=js_root, check=True)
+
+
+def _esbuild_demo(root: Path, entry: str, outfile: str, label: str) -> None:
+    entry_path = root / entry
+    if not entry_path.is_file():
+        raise RuntimeError(f"SlicerLive {label} entry missing: {entry_path}")
+    cmd = [
+        "deno",
+        *_ESBUILD_DENO,
+        entry,
+        "--bundle",
+        "--format=esm",
+        f"--outfile={outfile}",
+    ]
+    try:
+        subprocess.run(cmd, cwd=root, check=True)
+    except FileNotFoundError as err:
+        raise RuntimeError(
+            "deno not found; install Deno to build IRA / slicer-mirror"
+        ) from err
+    out_path = root / outfile
+    if not out_path.is_file():
+        raise RuntimeError(f"SlicerLive {label} build missing outfile: {out_path}")
+
+
+def ensure_idc_worker(root: Path) -> None:
+    worker_dest = root / _IDC_WORKER_DEST
+    if worker_dest.is_file():
+        return
+    worker_src = root / _IDC_WORKER_SRC
+    if not worker_src.is_file():
+        raise RuntimeError(
+            f"SlicerLive idc-worker missing at {worker_dest} and {worker_src}"
+        )
+    worker_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(worker_src, worker_dest)
+    print(f"Copied idc-worker.js -> {_IDC_WORKER_DEST}")
+
+
+def build_ira(root: Path) -> None:
+    print(f"Building SlicerLive IRA ({root}) …")
+    _esbuild_demo(root, _IRA_ENTRY, _IRA_OUT, "IRA")
+    ensure_idc_worker(root)
+    print("Built SlicerLive IRA")
+
+
+def build_slicer_mirror(root: Path) -> None:
+    print(f"Building SlicerLive slicer-mirror ({root}) …")
+    _esbuild_demo(root, _SLICER_MIRROR_ENTRY, _SLICER_MIRROR_OUT, "slicer-mirror")
+    print("Built SlicerLive slicer-mirror")
 
 
 def build_slicerlive(root: Path) -> None:
     print(f"Building SlicerLive demos ({root}) …")
-    builds = (
-        (_IRA_ENTRY, _IRA_OUT, "IRA"),
-        (_SLICER_MIRROR_ENTRY, _SLICER_MIRROR_OUT, "slicer-mirror"),
-    )
-    for entry, outfile, label in builds:
-        entry_path = root / entry
-        if not entry_path.is_file():
-            raise RuntimeError(f"SlicerLive {label} entry missing: {entry_path}")
-        cmd = [
-            "deno",
-            *_ESBUILD_DENO,
-            entry,
-            "--bundle",
-            "--format=esm",
-            f"--outfile={outfile}",
-        ]
-        try:
-            subprocess.run(cmd, cwd=root, check=True)
-        except FileNotFoundError as err:
-            raise RuntimeError(
-                "deno not found; install Deno to build IRA / slicer-mirror"
-            ) from err
-        out_path = root / outfile
-        if not out_path.is_file():
-            raise RuntimeError(f"SlicerLive {label} build missing outfile: {out_path}")
-
-    worker_dest = root / _IDC_WORKER_DEST
-    if not worker_dest.is_file():
-        worker_src = root / _IDC_WORKER_SRC
-        if not worker_src.is_file():
-            raise RuntimeError(
-                f"SlicerLive idc-worker missing at {worker_dest} and {worker_src}"
-            )
-        worker_dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(worker_src, worker_dest)
-        print(f"Copied idc-worker.js -> {_IDC_WORKER_DEST}")
+    build_ira(root)
+    build_slicer_mirror(root)
     print("Built SlicerLive IRA + slicer-mirror")
 
 
@@ -389,27 +513,57 @@ def run_builds(
     slim_root: Path | None,
     website_root: Path | None,
     build_slim_flag: bool = False,
+    selected: set[str] | None = None,
 ) -> None:
-    js = js_root or find_hub_js_root(search_from)
-    if js is None:
-        raise RuntimeError(
-            f"Could not find {HUB_JS_CLIENTS_REPO} (searched from {search_from})"
-        )
-    live = slicerlive_root or find_slicerlive_root(search_from)
-    if live is None:
-        raise RuntimeError(f"Could not find SlicerLive (searched from {search_from})")
-    viewers = viewers_root or find_viewers_root(search_from)
-    if viewers is None:
-        raise RuntimeError(
-            f"Could not find Viewers (searched from {search_from}). "
-            "OHIF is required for build_all_clients."
-        )
+    full = not selected
+    need_js = full or any(wants(selected, p) for p in HUB_JS_PACKAGES)
+    need_ira = wants(selected, "slicerlive")
+    need_mirror = wants(selected, "slicermirror")
+    need_live = need_ira or need_mirror
+    need_ohif = wants(selected, "ohif")
+    need_slim = (full and build_slim_flag) or wants(selected, "slim")
+    need_website = wants(selected, "website")
 
-    build_hub_js(js)
-    build_slicerlive(live)
-    build_ohif(viewers)
+    js: Path | None = None
+    live: Path | None = None
+    viewers: Path | None = None
 
-    if build_slim_flag:
+    if need_js:
+        js = js_root or find_hub_js_root(search_from)
+        if js is None:
+            raise RuntimeError(
+                f"Could not find {HUB_JS_CLIENTS_REPO} (searched from {search_from})"
+            )
+    if need_live:
+        live = slicerlive_root or find_slicerlive_root(search_from)
+        if live is None:
+            raise RuntimeError(
+                f"Could not find SlicerLive (searched from {search_from})"
+            )
+    if need_ohif:
+        viewers = viewers_root or find_viewers_root(search_from)
+        if viewers is None:
+            raise RuntimeError(
+                f"Could not find Viewers (searched from {search_from}). "
+                "OHIF is required for ohif builds."
+            )
+
+    if need_js and js is not None:
+        if full:
+            build_hub_js(js)
+        else:
+            pkgs = [p for p in HUB_JS_PACKAGES if wants(selected, p)]
+            build_hub_js_packages(js, pkgs)
+
+    if need_ira and live is not None:
+        build_ira(live)
+    if need_mirror and live is not None:
+        build_slicer_mirror(live)
+
+    if need_ohif and viewers is not None:
+        build_ohif(viewers)
+
+    if need_slim:
         slim = slim_root or find_slim_root(search_from)
         if slim is None:
             print("Warning: slim repo not found; skipping slim build", file=sys.stderr)
@@ -418,23 +572,27 @@ def run_builds(
                 build_slim(slim)
             except (RuntimeError, subprocess.CalledProcessError) as err:
                 print(f"Warning: slim build failed ({err}); skipping", file=sys.stderr)
-    else:
+    elif full:
         print(
             "Skipping slim rebuild (pass --build-slim to rebuild); "
             "will sync existing slim/build if present"
         )
 
-    website = website_root or find_website_root(search_from)
-    if website is None:
-        print(
-            "Warning: bellehumeur-website not found; skipping website build",
-            file=sys.stderr,
-        )
-    else:
-        try:
-            build_website(website)
-        except (RuntimeError, subprocess.CalledProcessError) as err:
-            print(f"Warning: website build failed ({err}); skipping", file=sys.stderr)
+    if need_website:
+        website = website_root or find_website_root(search_from)
+        if website is None:
+            print(
+                "Warning: bellehumeur-website not found; skipping website build",
+                file=sys.stderr,
+            )
+        else:
+            try:
+                build_website(website)
+            except (RuntimeError, subprocess.CalledProcessError) as err:
+                print(
+                    f"Warning: website build failed ({err}); skipping",
+                    file=sys.stderr,
+                )
 
 
 def run_sync(
@@ -446,12 +604,15 @@ def run_sync(
     viewers_root: Path | None,
     slim_root: Path | None,
     website_root: Path | None,
+    selected: set[str] | None = None,
 ) -> None:
     overrides = {
         "worklist": (js_root / "packages" / "worklist") if js_root else None,
         "reporting": (js_root / "packages" / "reporting") if js_root else None,
         "ihe-aira": (js_root / "packages" / "ihe-aira") if js_root else None,
         "classroom": (js_root / "packages" / "classroom") if js_root else None,
+        "hands-hover": (js_root / "packages" / "hands-hover") if js_root else None,
+        "webxr": (js_root / "packages" / "webxr") if js_root else None,
         "slicerlive": (
             (slicerlive_root / Path(*DIST_PARTS_UNDER_REPO["slicerlive"]))
             if slicerlive_root
@@ -478,6 +639,8 @@ def run_sync(
     }
 
     for dest_name, key in CLIENT_SYNC_SPECS:
+        if not wants(selected, key):
+            continue
         dest = hub / dest_name
         try:
             src = dist_for_key(search_from, key, overrides.get(key))
@@ -499,7 +662,34 @@ def run_sync(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build sibling SPA clients and sync into hub/ for Fly / Docker"
+        description=(
+            "Build sibling SPA clients and sync into hub/ for Fly / Docker. "
+            f"Clients: {valid_client_names()}"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "examples:\n"
+            "  ./build_clients.sh\n"
+            "  ./build_clients.sh hands-hover\n"
+            "  ./build_clients.sh ira worklist\n"
+            "  ./build_clients.sh --only ohif --only hands-hover\n"
+        ),
+    )
+    parser.add_argument(
+        "clients",
+        nargs="*",
+        metavar="CLIENT",
+        help=(
+            "Build/sync only these SPAs (aliases: ira→slicerlive, …). "
+            "Default: all clients."
+        ),
+    )
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="CLIENT",
+        help="Same as positional CLIENT; may be repeated",
     )
     parser.add_argument(
         "--hub-dir",
@@ -514,7 +704,7 @@ def main() -> int:
     parser.add_argument(
         "--build-slim",
         action="store_true",
-        help="Also rebuild slim (skipped by default; slow and rarely changed)",
+        help="Also rebuild slim on a full build (skipped by default; slow)",
     )
     parser.add_argument(
         "--skip-build",
@@ -536,9 +726,18 @@ def main() -> int:
     slim_root = Path(args.slim_root).resolve() if args.slim_root else None
     website_root = Path(args.website_root).resolve() if args.website_root else None
 
+    try:
+        selected = resolve_selected_clients([*args.clients, *args.only])
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
     if args.skip_build and args.skip_sync:
         print("Nothing to do (--skip-build and --skip-sync)", file=sys.stderr)
         return 1
+
+    if selected:
+        print(f"Selected clients: {', '.join(sorted(selected))}")
 
     try:
         if not args.skip_build:
@@ -550,6 +749,7 @@ def main() -> int:
                 slim_root=slim_root,
                 website_root=website_root,
                 build_slim_flag=args.build_slim,
+                selected=selected or None,
             )
         if not args.skip_sync:
             run_sync(
@@ -560,6 +760,7 @@ def main() -> int:
                 viewers_root=viewers_root,
                 slim_root=slim_root,
                 website_root=website_root,
+                selected=selected or None,
             )
     except (RuntimeError, FileNotFoundError, subprocess.CalledProcessError) as err:
         print(f"Error: {err}", file=sys.stderr)

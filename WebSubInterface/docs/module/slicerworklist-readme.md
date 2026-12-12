@@ -16,17 +16,23 @@ Built via `request_event_for('SLICERWORKLIST')` / `requestEventFor('SLICERWORKLI
 Slicer ID must list both `*-request` events in `hub.events` when
 **Share my DICOMDB** is enabled (see `DISPLAY_EVENTS` /
 `display_events_for_share` in `image_display_client_hub.py`). With Share off,
-those events are omitted from the subscribe list.
+those DB request events are omitted; `scene-update` stays on the base subscribe
+list. STATUS includes `shareDicomDb` so the worklist SPA only enters the dedicated
+Slicer DICOM table when Share is on.
 
 ## Flow
 
-1. Slicer ID connects with Share my DICOMDB checked and sends `status-request`
+1. Slicer ID connects (Share my DICOMDB checked) and sends `status-request`
    (`target.actor: *`).
-2. Worklist detects product `3DSLICER-ID`, enters **slicer mode** (dedicated table),
-   answers STATUS with its open ImagingStudy context.
+2. Worklist STATUS probe sees product `3DSLICER-ID` with `shareDicomDb: true`,
+   enters **slicer mode** (dedicated table), answers STATUS with its open
+   ImagingStudy context.
 3. Worklist sends `slicerworklist-request` (`target.actor: ID`) → study-level rows.
 4. Row click → `slicerstudyinfo-request` with `studyInstanceUID` → full ImagingStudy.
 5. Open → `imagingstudy-open` (`open-mode: local-dicom`) as before.
+
+With Share off, worklist still detects Slicer presence (viewer button) but does
+not switch to the Slicer DICOM table or send `slicerworklist-request`.
 
 ## `slicerworklist-response` `data`
 

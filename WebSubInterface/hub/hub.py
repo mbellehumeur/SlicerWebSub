@@ -193,7 +193,8 @@ async def lifespan(app: FastAPI):
     else:
         hub_logger.info(
             "Slicer hub SPA clients: none (build and sync "
-            "worklist-client, reporting-client, ihe-aira-client, classroom-client, slicerlive, slim, ohif)"
+            "worklist-client, reporting-client, ihe-aira-client, classroom-client, "
+            "hands-hover-client, webxr-client, slicerlive, slim, ohif)"
         )
     sample_count = len(_scan_hub_sample_studies())
     samples_root = _hub_samples_root()

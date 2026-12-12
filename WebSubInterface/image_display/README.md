@@ -1,15 +1,16 @@
 # Slicer image display client
 
 Hub image display client for 3D Slicer (`imagingstudy-open`, `status-request`,
-annotations, conference, and — when **Share my DICOMDB** is enabled —
+annotations, conference, `scene-update`, and — when **Share my DICOMDB** is enabled —
 `slicerworklist-request`, `slicerstudyinfo-request`, `livescene-request`,
-`dicom-request` → `dicom-send`, `scene-update`).
+`dicom-request` → `dicom-send`).
 
-STATUS replies with `source` / `product` / open ImagingStudy `context` /
-`sceneview` only (no local DICOM `studies` list). Worklist fills its Slicer table
-via `slicerworklist-request` and row details via `slicerstudyinfo-request`
-(see `docs/module/slicerworklist-readme.md`) only when Share my DICOMDB is on
-(module checkbox, or `--share-dicomdb` for the standalone script).
+STATUS replies with `source` / `product` / `shareDicomDb` / open ImagingStudy
+`context` / `sceneview` (no local DICOM `studies` list). Worklist enters its
+dedicated Slicer DICOM table only when STATUS reports `shareDicomDb: true`, then
+fills via `slicerworklist-request` and row details via `slicerstudyinfo-request`
+(see `docs/module/slicerworklist-readme.md`). Share off still lights SlicerDesktop
+presence but does not switch the worklist table.
 
 Web viewers open Slicer-local DICOM studies by sending `dicom-request`; this client
 exports files from `slicer.dicomDatabase` and publishes multipart `dicom-send`
@@ -22,7 +23,7 @@ Requires 3D Slicer with DICOM database open:
 ```bash
 pip install -e python_client
 Slicer --python-script image_display/run_image_display.py -- --local --topic USER-1
-# share local DICOM DB / LiveSync:
+# share local DICOM DB:
 Slicer --python-script image_display/run_image_display.py -- --local --topic USER-1 --share-dicomdb
 ```
 

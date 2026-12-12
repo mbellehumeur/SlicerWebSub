@@ -13,10 +13,10 @@ The original aim of this project was to  promote and develop interoperability in
 This repository supplies the **HUB** and the Slicer Qt **Image Display** client connection. Inference workers live in the sister [SlicerWebSub-workers](https://github.com/mbellehumeur/SlicerWebSub-workers) repository. Together with [javascript clients](https://github.com/mbellehumeur/SlicerWebSub-js), the system includes:
 
 - **HUB** actor: a WebSub hub for communication between applications and users
-- **WORKLIST_CLIENT** actor: a worklist application (described [here](https://github.com/mbellehumeur/SlicerWebSub-js#worklist-and-classroom))
+- **WORKLIST_CLIENT** actor: a worklist application that can query openEHR, XDS-I.b repositories and provides links to IDC segroulette series (described [here](https://github.com/mbellehumeur/SlicerWebSub-js#worklist-and-classroom))
 - **IMAGE_DISPLAY** actor: medical imaging viewers
 - **EVIDENCE_CREATOR** actor: medical imaging inference models (described [here](https://github.com/mbellehumeur/SlicerWebSub-workers))
-- **REPORT_CREATOR** actor: a DICOM SR reporting example (WIP)
+- **REPORT_CREATOR** actor: an openEHR and CDA reporting example (WIP)
 - **IMAGE_ARCHIVE** actor: the [Imaging Data Commons](https://imaging.datacommons.cancer.gov/) and the [3D Slicer](https://www.slicer.org/) DICOM DB as read-only image archives
 - **IDENTITY_PROVIDER** actor: authentication / identity provider with integration to the hub [OIDC endpoints](WebSubInterface/hub/docs/oidc.md) or built-in hub anonymous/mock authentication
 

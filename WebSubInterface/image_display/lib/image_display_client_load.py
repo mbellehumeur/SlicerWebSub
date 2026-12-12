@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import tempfile
+import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -30,6 +34,12 @@ LOGGER = logging.getLogger("WebSubInterface.ImageDisplay")
 
 _DICOM_EXTENSIONS = (".dcm", ".dicom", ".ima")
 _IDC_DOWNLOAD_CONCURRENCY = 20
+# Soft cap for CRDC-prefix expansion (desktop can take more than browser NL).
+_IDC_MAX_PREFIX_OBJECTS = 5000
+_S3_VIRTUAL_HOST_RE = re.compile(
+    r"^([^.]+)\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$",
+    re.IGNORECASE,
+)
 
 
 def _require_dicom_database() -> None:
@@ -122,6 +132,180 @@ def _hub_file_https_url(url: str) -> str:
         encoded_key = "/".join(quote(part, safe="") for part in key.split("/"))
         return f"https://storage.googleapis.com/{bucket}/{encoded_key}"
     raise RuntimeError(f"Unsupported download URL scheme: {scheme!r}")
+
+
+def _xml_local_name(tag: str) -> str:
+    return tag.split("}", 1)[-1] if tag else ""
+
+
+def _parse_s3_https_location(url: str) -> Optional[Tuple[str, str]]:
+    """Parse virtual-hosted or path-style S3 HTTPS URL → (bucket, key)."""
+    parsed = urlparse(str(url or "").strip())
+    if (parsed.scheme or "").lower() not in ("http", "https"):
+        return None
+    host = (parsed.netloc or "").lower()
+    path = (parsed.path or "").lstrip("/")
+    match = _S3_VIRTUAL_HOST_RE.match(host)
+    if match:
+        return match.group(1), path
+    if host == "s3.amazonaws.com" or (
+        host.startswith("s3.") and host.endswith(".amazonaws.com")
+    ):
+        if not path:
+            return None
+        parts = path.split("/", 1)
+        bucket = parts[0]
+        key = parts[1] if len(parts) > 1 else ""
+        return bucket, key
+    return None
+
+
+def _s3_object_https_url(bucket: str, key: str) -> str:
+    encoded_key = "/".join(quote(part, safe="") for part in key.split("/"))
+    return f"https://{bucket}.s3.amazonaws.com/{encoded_key}"
+
+
+def _is_s3_prefix_entry(entry: HubFileEntry) -> bool:
+    """True when Hub files[] points at an S3 series/CRDC prefix, not an object."""
+    file_name = str(entry.get("fileName") or "").strip()
+    if file_name.endswith("/"):
+        return True
+    raw_url = str(entry.get("url") or "").strip()
+    if not raw_url:
+        return False
+    try:
+        https_url = _hub_file_https_url(raw_url)
+    except Exception:
+        https_url = raw_url
+    parsed = urlparse(https_url)
+    path = parsed.path or ""
+    if not path.endswith("/"):
+        return False
+    return _parse_s3_https_location(https_url) is not None
+
+
+def _list_s3_prefix_objects(bucket: str, prefix: str) -> List[Tuple[str, int]]:
+    """List object keys under a public S3 prefix (ListObjectsV2).
+
+    Returns ``[(key, size), ...]`` excluding directory placeholders.
+    """
+    cleaned_prefix = str(prefix or "").lstrip("/")
+    if cleaned_prefix and not cleaned_prefix.endswith("/"):
+        cleaned_prefix = f"{cleaned_prefix}/"
+
+    objects: List[Tuple[str, int]] = []
+    continuation: Optional[str] = None
+    while True:
+        query: Dict[str, str] = {
+            "list-type": "2",
+            "prefix": cleaned_prefix,
+        }
+        if continuation:
+            query["continuation-token"] = continuation
+        list_url = (
+            f"https://{bucket}.s3.amazonaws.com/?"
+            f"{urllib.parse.urlencode(query)}"
+        )
+        try:
+            with urllib.request.urlopen(list_url, timeout=60) as response:
+                body = response.read()
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(
+                f"S3 list failed (HTTP {exc.code}) for s3://{bucket}/{cleaned_prefix}"
+            ) from exc
+
+        root = ET.fromstring(body)
+        for contents in root.iter():
+            if _xml_local_name(contents.tag) != "Contents":
+                continue
+            key = ""
+            size = 0
+            for child in list(contents):
+                local = _xml_local_name(child.tag)
+                if local == "Key":
+                    key = (child.text or "").strip()
+                elif local == "Size":
+                    try:
+                        size = int((child.text or "0").strip() or 0)
+                    except ValueError:
+                        size = 0
+            if key and not key.endswith("/"):
+                objects.append((key, size))
+                if len(objects) > _IDC_MAX_PREFIX_OBJECTS:
+                    raise RuntimeError(
+                        f"IDC prefix has more than {_IDC_MAX_PREFIX_OBJECTS} objects "
+                        f"(s3://{bucket}/{cleaned_prefix})"
+                    )
+
+        truncated = False
+        next_token = ""
+        for child in root.iter():
+            local = _xml_local_name(child.tag)
+            if local == "IsTruncated":
+                truncated = (child.text or "").strip().lower() == "true"
+            elif local == "NextContinuationToken":
+                next_token = (child.text or "").strip()
+        if truncated and next_token:
+            continuation = next_token
+            continue
+        break
+
+    return objects
+
+
+def _list_s3_prefix_as_file_entries(entry: HubFileEntry) -> List[HubFileEntry]:
+    raw_url = str(entry.get("url") or "").strip()
+    https_url = _hub_file_https_url(raw_url)
+    location = _parse_s3_https_location(https_url)
+    if location is None:
+        raise RuntimeError(f"Not an S3 prefix URL: {raw_url}")
+    bucket, prefix = location
+    if not bucket or not prefix:
+        raise RuntimeError(f"Incomplete S3 prefix URL: {raw_url}")
+
+    LOGGER.info(
+        "Image Display listing IDC S3 prefix s3://%s/%s",
+        bucket,
+        prefix.rstrip("/") + "/",
+    )
+    objects = _list_s3_prefix_objects(bucket, prefix)
+    files: List[HubFileEntry] = []
+    for key, _size in objects:
+        file_name = key.rsplit("/", 1)[-1] or key
+        files.append(
+            {
+                "url": _s3_object_https_url(bucket, key),
+                "fileName": file_name,
+                "mimeType": str(entry.get("mimeType") or ""),
+                "role": str(entry.get("role") or ""),
+                "label": str(entry.get("label") or ""),
+            }
+        )
+    return files
+
+
+def expand_idc_hub_file_entries(
+    files: Sequence[HubFileEntry],
+) -> List[HubFileEntry]:
+    """Expand CRDC/S3 prefix entries to per-object download URLs."""
+    expanded: List[HubFileEntry] = []
+    for entry in files:
+        if not _is_s3_prefix_entry(entry):
+            expanded.append(dict(entry))
+            continue
+        listed = _list_s3_prefix_as_file_entries(entry)
+        if not listed:
+            raise RuntimeError(
+                "No DICOM objects found under IDC prefix: "
+                f"{entry.get('url') or entry.get('fileName') or '(unknown)'}"
+            )
+        LOGGER.info(
+            "Image Display expanded IDC prefix to %d object(s): %s",
+            len(listed),
+            entry.get("url") or "",
+        )
+        expanded.extend(listed)
+    return expanded
 
 
 def _download_hub_file_entry(
@@ -298,6 +482,10 @@ def load_idc_study(plan: ImagingStudyOpenPlan) -> Dict[str, Any]:
     if not files:
         raise RuntimeError("idc open requires at least one file URL")
 
+    files = expand_idc_hub_file_entries(files)
+    if not files:
+        raise RuntimeError("idc open resolved to zero downloadable files")
+
     study_uid = str(plan.get("study_uid") or "").strip()
     series_uid = str(plan.get("series_uid") or "").strip()
     LOGGER.info(
@@ -439,9 +627,13 @@ def load_dicomweb_study_with_fallback(plan: ImagingStudyOpenPlan) -> Dict[str, A
 
 
 def clear_loaded_study(
-    node_ids: Sequence[str], temp_dir: str
+    node_ids: Sequence[str],
+    temp_dir: str,
+    *,
+    reset_viewports: bool = True,
 ) -> None:
-    reset_image_display_viewports()
+    if reset_viewports:
+        reset_image_display_viewports()
 
     for node_id in node_ids:
         if not node_id:
@@ -453,7 +645,8 @@ def clear_loaded_study(
     if temp_dir and os.path.isdir(temp_dir):
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    force_image_display_render()
+    if reset_viewports:
+        force_image_display_render()
 
 
 def reset_image_display_viewports() -> None:

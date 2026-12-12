@@ -135,6 +135,7 @@ async def handle_status_request(
         payload: Dict[str, Any] = {
             "source": "status",
             "product": product_name,
+            "shareDicomDb": bool(getattr(connection, "_share_dicom_db", False)),
             "sceneview": sceneview,
         }
         payload.update(_open_context_fields(open_context))
@@ -153,6 +154,7 @@ async def handle_status_request(
         payload = {
             "source": "status",
             "product": product_name,
+            "shareDicomDb": bool(getattr(connection, "_share_dicom_db", False)),
             "sceneview": {
                 "source": "sceneview",
                 "product": product_name,

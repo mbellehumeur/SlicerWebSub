@@ -50,7 +50,10 @@ set(_HUB_INSTALL_EXCLUDES
   PATTERN "nifti" EXCLUDE
   PATTERN "worklist-client" EXCLUDE
   PATTERN "reporting-client" EXCLUDE
+  PATTERN "ihe-aira-client" EXCLUDE
   PATTERN "classroom-client" EXCLUDE
+  PATTERN "hands-hover-client" EXCLUDE
+  PATTERN "webxr-client" EXCLUDE
   PATTERN "slicerlive" EXCLUDE
   PATTERN "slicer-mirror" EXCLUDE
   PATTERN "website" EXCLUDE

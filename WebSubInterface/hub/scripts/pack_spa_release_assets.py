@@ -25,6 +25,8 @@ SPA_FOLDERS = (
     "reporting-client",
     "ihe-aira-client",
     "classroom-client",
+    "hands-hover-client",
+    "webxr-client",
     "slicerlive",
     "slicer-mirror",
     "slim",

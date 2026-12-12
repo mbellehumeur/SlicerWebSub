@@ -54,8 +54,8 @@ def main(argv: list[str] | None = None) -> int:
         "--share-dicomdb",
         action="store_true",
         help=(
-            "Subscribe to local DICOM worklist/studyinfo, livescene, dicom-request, "
-            "and scene-update (Share my DICOMDB); default is off"
+            "Subscribe to local DICOM worklist/studyinfo, livescene, and dicom-request "
+            "(Share my DICOMDB); scene-update is always subscribed; default is off"
         ),
     )
     args = parser.parse_args(argv)

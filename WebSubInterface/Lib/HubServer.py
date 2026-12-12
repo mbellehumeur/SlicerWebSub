@@ -8,7 +8,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import zipfile
 from typing import Optional
 from urllib.parse import quote
 from urllib.request import urlretrieve
@@ -178,9 +177,11 @@ class HubServerWidget:
         hub_path_str = str(hub_path)
         confirmed = slicer.util.confirmOkCancelDisplay(
             _(
-                "Download spa-clients.zip (~40 MB) from GitHub and extract into:\n"
+                "Download spa-clients.zip (~40 MB) from GitHub and install "
+                "browser client folders into:\n"
                 "{hub}\n\n"
-                "Existing SPA folders there may be overwritten."
+                "Only known SPA client folders are updated "
+                "(worklist-client, OHIF-client, …). Hub server Python is not overwritten."
             ).format(hub=hub_path_str),
             windowTitle=_("Download SPA clients"),
         )
@@ -231,14 +232,13 @@ class HubServerWidget:
             if cancelled["value"]:
                 raise InterruptedError("download cancelled")
 
-            progress.setLabelText(_("Extracting into hub folder…"))
+            progress.setLabelText(_("Installing SPA clients into hub folder…"))
             progress.setMaximum(0)
             qt.QApplication.processEvents()
             ensure_monorepo_import_paths()
-            from safe_zip import safe_extract_zip
+            from .install_spa_zip import install_spa_clients_from_zip
 
-            with zipfile.ZipFile(tmp_path, "r") as zf:
-                safe_extract_zip(zf, hub_path_str)
+            install_spa_clients_from_zip(tmp_path, hub_path_str)
         except InterruptedError:
             progress.close()
             self._set_status(

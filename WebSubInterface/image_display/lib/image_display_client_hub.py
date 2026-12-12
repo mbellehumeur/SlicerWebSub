@@ -40,14 +40,14 @@ LOGGER.setLevel(logging.INFO)
 DISPLAY_PRODUCT_NAME = "3DSLICER-ID"
 DISPLAY_PRODUCT_VERSION = "1.0"
 DISPLAY_ACTORS = ["ID"]
-# Events that share local DICOM DB / LiveScene / LiveSync (Share my DICOMDB).
+# Events that expose local DICOM DB / LiveScene export (Share my DICOMDB).
 DISPLAY_EVENTS_SHARE = [
     request_event_for("slicerworklist"),
     request_event_for("slicerstudyinfo"),
     request_event_for("livescene"),
     request_event_for("dicom"),
-    SCENE_UPDATE,
 ]
+# Always subscribed — collaboration + HandsHover scene-update without DB share.
 DISPLAY_EVENTS_BASE = [
     IMAGINGSTUDY_OPEN,
     IMAGINGSTUDY_CLOSE,
@@ -56,6 +56,7 @@ DISPLAY_EVENTS_BASE = [
     ANNOTATION_DELETE,
     CONFERENCE_START,
     CONFERENCE_END,
+    SCENE_UPDATE,
 ]
 # Full subscribe list when Share my DICOMDB is on.
 DISPLAY_EVENTS = list(DISPLAY_EVENTS_BASE) + list(DISPLAY_EVENTS_SHARE)
@@ -65,7 +66,7 @@ _active_connection: Optional["ImageDisplayClientConnection"] = None
 
 
 def display_events_for_share(share_dicom_db: bool) -> List[str]:
-    """Hub subscribe events; omit DICOM-DB / LiveSync sharing when unchecked."""
+    """Hub subscribe events; omit DICOM-DB request events when Share is unchecked."""
     if share_dicom_db:
         return list(DISPLAY_EVENTS)
     return list(DISPLAY_EVENTS_BASE)
@@ -149,6 +150,7 @@ class ImageDisplayClientConnection:
         self._open_study_id = ""
         self._open_mode = ""
         self._loaded_node_ids: List[str] = []
+        self._loaded_node_mtimes: Dict[str, int] = {}
         self._temp_dir = ""
         self._load_status = ""
         self._load_error = ""
@@ -219,12 +221,58 @@ class ImageDisplayClientConnection:
         self._temp_dir = str(result.get("temp_dir") or "").strip()
         self._load_status = str(result.get("load_status") or "").strip()
         self._load_error = str(result.get("error") or "").strip()
+        self._record_loaded_node_mtimes()
 
     def clear_load_state(self) -> None:
         self._loaded_node_ids = []
+        self._loaded_node_mtimes = {}
         self._temp_dir = ""
         self._load_status = ""
         self._load_error = ""
+
+    def _record_loaded_node_mtimes(self) -> None:
+        """Baseline GetMTime() after load + viewport show for dirty detection."""
+        import slicer
+
+        baselines: Dict[str, int] = {}
+        for node_id in self._loaded_node_ids:
+            node = slicer.mrmlScene.GetNodeByID(node_id)
+            if node is None:
+                continue
+            try:
+                baselines[node_id] = int(node.GetMTime())
+            except Exception:
+                continue
+        self._loaded_node_mtimes = baselines
+
+    def hub_loaded_nodes_modified(self) -> bool:
+        """True if any tracked hub-loaded node MTime exceeds its post-load baseline."""
+        import slicer
+
+        for node_id, baseline in self._loaded_node_mtimes.items():
+            node = slicer.mrmlScene.GetNodeByID(node_id)
+            if node is None:
+                continue
+            try:
+                if int(node.GetMTime()) > int(baseline):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def snapshot_open_handler_state(self) -> Dict[str, Any]:
+        return {
+            "last_open_context": self.get_last_open_context(),
+            "last_event": self.get_last_event(),
+            "open_study_id": self.get_open_study_id(),
+            "open_mode": self.get_open_mode(),
+            "load_status": self.get_load_status(),
+            "load_error": self.get_load_error(),
+        }
+
+    def restore_open_handler_state(self, state: Dict[str, Any]) -> None:
+        """Restore open metadata without touching loaded node / temp tracking."""
+        self._apply_handler_state(state)
 
     def notify_load_finished(self) -> None:
         if self._status_callback and self.isHubConnected():

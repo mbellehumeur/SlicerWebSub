@@ -21,6 +21,8 @@ SPA_CLIENTS = [
     ("reporting-client", "reporting-client"),
     ("ihe-aira-client", "ihe-aira-client"),
     ("classroom-client", "classroom-client"),
+    ("hands-hover-client", "hands-hover-client"),
+    ("webxr-client", "webxr-client"),
     ("slicerlive", "slicerlive"),
     ("slicer-mirror", "slicer-mirror"),
     ("slim", "slim"),

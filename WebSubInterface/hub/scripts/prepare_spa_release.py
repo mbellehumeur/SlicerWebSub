@@ -3,7 +3,8 @@
 
 Tracked alternative to gitignored make_zip.py for CI. Syncs into hub/:
 
-  worklist-client, reporting-client, ihe-aira-client, classroom-client  <- SlicerWebSub-js
+  worklist-client, reporting-client, ihe-aira-client, classroom-client,
+  hands-hover-client, webxr-client                     <- SlicerWebSub-js
   slicerlive, slicer-mirror                               <- SlicerLive demos
   OHIF-client                                          <- Viewers (optional)
   slim                                                 <- slim (optional)
@@ -27,12 +28,21 @@ import subprocess
 import sys
 from pathlib import Path
 
-HUB_JS_PACKAGES = ("worklist", "reporting", "ihe-aira", "classroom")
+HUB_JS_PACKAGES = (
+    "worklist",
+    "reporting",
+    "ihe-aira",
+    "classroom",
+    "hands-hover",
+    "webxr",
+)
 JS_DEST = {
     "worklist": "worklist-client",
     "reporting": "reporting-client",
     "ihe-aira": "ihe-aira-client",
     "classroom": "classroom-client",
+    "hands-hover": "hands-hover-client",
+    "webxr": "webxr-client",
 }
 
 _ESBUILD_DENO = ("run", "-A", "npm:esbuild@0.21.5")

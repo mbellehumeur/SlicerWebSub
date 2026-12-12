@@ -18,7 +18,10 @@ WebSubInterface/hub/spa-release/
 deploy/
 WebSubInterface/hub/worklist-client/
 WebSubInterface/hub/reporting-client/
+WebSubInterface/hub/ihe-aira-client/
 WebSubInterface/hub/classroom-client/
+WebSubInterface/hub/hands-hover-client/
+WebSubInterface/hub/webxr-client/
 WebSubInterface/hub/slicerlive/
 WebSubInterface/hub/slicer-mirror/
 WebSubInterface/hub/vtkjs-worklist-client/
