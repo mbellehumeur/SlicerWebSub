@@ -7,7 +7,6 @@ import copy
 import json
 import logging
 import time
-import urllib.request
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -125,30 +124,7 @@ class Hub:
     def set_server_port(self, port: int):
         """Set the server port for generating WebSocket URLs"""
         self.server_port = port
-    
-    def check_subscription_request(self, subscription_request: Dict) -> Dict:
-        """Verify WebSub subscription callback"""
-        callback = subscription_request.get("hub.callback") or subscription_request.get("hub_callback")
-        secret = subscription_request.get("hub.secret") or subscription_request.get("hub_secret")
-        topic = subscription_request.get("hub.topic") or subscription_request.get("hub_topic")
-        
-        if not callback or not secret or not topic:
-            return {"status": 400, "data": "Missing required parameters"}
-        
-        try:
-            challenge_url = f"{callback}?hub.challenge={secret}&hub.topic={topic}"
-            req = urllib.request.Request(challenge_url)
-            with urllib.request.urlopen(req, timeout=5) as response:
-                status = response.getcode()
-                data = response.read().decode()
-                if data == secret and status == 200:
-                    return {"status": 200, "data": data}
-                else:
-                    return {"status": 500, "data": "Verification failed"}
-        except Exception as e:
-            self.log(f"WebSub verification error: {e}")
-            return {"status": 500, "data": str(e)}
-    
+
     def add_subscription(self, subscription_data: Dict) -> Dict:
         """Handle subscription/unsubscription requests - matches HubRequestHandler.handleHubSubscription"""
         hub_mode = subscription_data.get("hub.mode", subscription_data.get("hub_mode", "subscribe"))

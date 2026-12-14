@@ -10,6 +10,7 @@ set(MODULE_PYTHON_SCRIPTS
   Lib/conference.py
   Lib/python_deps.py
   Lib/repo_paths.py
+  Lib/install_spa_zip.py
   Lib/__init__.py
   )
 
