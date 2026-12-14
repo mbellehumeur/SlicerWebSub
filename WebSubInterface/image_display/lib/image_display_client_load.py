@@ -23,6 +23,7 @@ from imaging_study_context import (
     HUB_OPEN_MODE_DICOMWEB,
     HUB_OPEN_MODE_FILES,
     HUB_OPEN_MODE_IDC,
+    HUB_OPEN_MODE_LIVESCENE,
     HUB_OPEN_MODE_LOCAL_DICOM,
     HubFileEntry,
     ImagingStudyOpenPlan,
@@ -793,6 +794,10 @@ def load_imaging_study_open(context: Any) -> Dict[str, Any]:
     try:
         if mode == HUB_OPEN_MODE_DICOM_URL:
             result = load_dicom_url_study(plan)
+        elif mode == HUB_OPEN_MODE_LIVESCENE:
+            from live_scene_import import load_livescene_study
+
+            result = load_livescene_study(plan)
         elif mode == HUB_OPEN_MODE_FILES:
             result = load_files_study(plan)
         elif mode == HUB_OPEN_MODE_DICOMWEB:

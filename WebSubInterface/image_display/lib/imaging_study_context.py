@@ -11,6 +11,11 @@ HUB_OPEN_MODE_DICOM_URL = "dicom-url"
 HUB_OPEN_MODE_FILES = "files"
 HUB_OPEN_MODE_IDC = "idc"
 HUB_OPEN_MODE_LOCAL_DICOM = "local-dicom"
+# Worklist SlicerScenes / LiveScene ImagingStudy-open (scene JSON + zarr blobBase).
+HUB_OPEN_MODE_LIVESCENE = "live-scene"
+
+LIVESCENE_MIME = "application/vnd.slicerlive.scene+json"
+LIVE_SCENE_SAMPLE_ID = "slicer-live-scene"
 
 HUB_IDENTIFIER_DICOM_UID = "urn:dicom:uid"
 HUB_IDENTIFIER_NIFTI_URL = "urn:cast:nifti-url"
@@ -48,6 +53,7 @@ class ImagingStudyOpenPlan(TypedDict, total=False):
     series_uid: str
     dicomweb_root: str
     idc_fallback: IdcFallbackPlan
+    scene: Dict[str, Any]
 
 
 def _normalize_system(system: Any) -> str:
@@ -284,7 +290,53 @@ def extract_imaging_study_files(context: Any) -> List[HubFileEntry]:
     ]
 
 
+def extract_live_scene_doc(context: Any) -> Optional[Dict[str, Any]]:
+    """Return ImagingStudy-open ``scene`` resource when it looks like a LiveScene doc."""
+    scene = extract_study_context_item(context, "scene")
+    if not isinstance(scene, dict):
+        return None
+    nodes = scene.get("nodes")
+    blob_base = str(scene.get("blobBase") or "").strip()
+    if isinstance(nodes, dict) and blob_base:
+        return scene
+    return None
+
+
+def _files_look_like_livescene(files: List[HubFileEntry]) -> bool:
+    for entry in files:
+        mime = str(entry.get("mimeType") or "").strip().lower()
+        role = str(entry.get("role") or "").strip().lower()
+        label = str(entry.get("label") or "").strip().lower()
+        name = str(entry.get("fileName") or "").strip().lower()
+        if LIVESCENE_MIME in mime:
+            return True
+        if role == "scene" or label == "livescene":
+            return True
+        if name.endswith(".json") and ("scene" in name or "livescene" in name):
+            return True
+    return False
+
+
+def is_livescene_open_context(context: Any) -> bool:
+    """True when ImagingStudy-open should load via LiveScene (not generic files)."""
+    if extract_live_scene_doc(context):
+        return True
+    explicit = extract_identifier_value(context, HUB_OPEN_MODE)
+    if explicit == HUB_OPEN_MODE_LIVESCENE:
+        return True
+    study_id = extract_study_display_id(context)
+    sample_id = extract_worklist_sample_id(context)
+    if study_id == LIVE_SCENE_SAMPLE_ID or sample_id == LIVE_SCENE_SAMPLE_ID:
+        return True
+    return _files_look_like_livescene(extract_imaging_study_files(context))
+
+
 def extract_open_mode(context: Any) -> str:
+    # LiveScene (worklist SlicerScenes) often carries open-mode=files plus a scene
+    # resource; prefer live-scene so Image Display does not treat JSON as VolumeFile.
+    if is_livescene_open_context(context):
+        return HUB_OPEN_MODE_LIVESCENE
+
     explicit = extract_identifier_value(context, HUB_OPEN_MODE)
     if explicit in (
         HUB_OPEN_MODE_DICOMWEB,
@@ -292,6 +344,7 @@ def extract_open_mode(context: Any) -> str:
         HUB_OPEN_MODE_FILES,
         HUB_OPEN_MODE_IDC,
         HUB_OPEN_MODE_LOCAL_DICOM,
+        HUB_OPEN_MODE_LIVESCENE,
     ):
         return explicit
 
@@ -331,6 +384,10 @@ def resolve_imaging_study_open_plan(context: Any) -> Optional[ImagingStudyOpenPl
         "series_uid": extract_dicom_series_uid(normalized),
         "dicomweb_root": extract_dicomweb_root(normalized),
     }
+
+    scene = extract_live_scene_doc(normalized)
+    if scene is not None:
+        plan["scene"] = scene
 
     if mode == HUB_OPEN_MODE_DICOMWEB:
         files = plan.get("files") or []

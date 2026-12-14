@@ -18,6 +18,7 @@ def main() -> int:
     from imaging_study_context import (
         HUB_OPEN_MODE_DICOMWEB,
         HUB_OPEN_MODE_FILES,
+        HUB_OPEN_MODE_LIVESCENE,
         HUB_OPEN_MODE_LOCAL_DICOM,
         extract_open_mode,
         resolve_imaging_study_open_plan,
@@ -87,6 +88,64 @@ def main() -> int:
         }
     ]
     assert extract_open_mode(local_context) == HUB_OPEN_MODE_LOCAL_DICOM
+
+    # Worklist SlicerScenes: open-mode=files plus embedded LiveScene resource.
+    livescene_context = [
+        {
+            "key": "study",
+            "resource": {
+                "id": "scene-ctacardio",
+                "identifier": [
+                    {"system": "urn:cast:open-mode", "value": "files"},
+                    {
+                        "system": "urn:cast:worklist-sample-id",
+                        "value": "scene-ctacardio",
+                    },
+                ],
+            },
+        },
+        {
+            "key": "files",
+            "resource": {
+                "files": [
+                    {
+                        "url": "https://example.com/CTACardio.json",
+                        "fileName": "CTACardio.json",
+                        "role": "scene",
+                        "mimeType": "application/vnd.slicerlive.scene+json",
+                    }
+                ]
+            },
+        },
+        {
+            "key": "scene",
+            "resource": {
+                "blobBase": "https://example.com/blobs/",
+                "nodes": {
+                    "vol": {
+                        "class": "vtkMRMLScalarVolumeNode",
+                        "name": "CTA",
+                        "attrs": {
+                            "zarr": {
+                                "shape": [2, 2, 2],
+                                "chunks": [2, 2, 2],
+                                "chunkGrid": [1, 1, 1],
+                                "dtype": "<i2",
+                            },
+                            "ijkToRAS": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+                        },
+                    }
+                },
+            },
+        },
+    ]
+    assert extract_open_mode(livescene_context) == HUB_OPEN_MODE_LIVESCENE
+    plan3 = resolve_imaging_study_open_plan(livescene_context)
+    assert plan3 is not None
+    assert plan3["mode"] == HUB_OPEN_MODE_LIVESCENE
+    assert plan3["study_id"] == "scene-ctacardio"
+    assert isinstance(plan3.get("scene"), dict)
+    assert (plan3.get("scene") or {}).get("blobBase")
 
     print("PASS test_imaging_study_context")
     return 0
