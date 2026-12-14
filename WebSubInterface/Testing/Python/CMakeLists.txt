@@ -26,8 +26,10 @@ set(_HUB_OFFLINE_TESTS
   python_client/test_event_names.py
   python_client/test_oidc_loopback_state.py
   image_display/test_imaging_study_context.py
+  image_display/test_scene_ops.py
   image_display/test_safe_zip_extract.py
   image_display/test_livesync_subscribers.py
+  test_install_spa_zip.py
   )
 
 # Working directory = WebSubInterface/ so scripts resolve Testing/Python and module paths.

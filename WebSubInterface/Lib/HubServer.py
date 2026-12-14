@@ -220,7 +220,9 @@ class HubServerWidget:
                 if cancelled["value"]:
                     raise InterruptedError("download cancelled")
                 if total_size > 0:
-                    if progress.maximum() != total_size:
+                    # PythonQt exposes QProgressDialog.maximum as a property (int),
+                    # not a callable — progress.maximum() raises TypeError.
+                    if progress.maximum != total_size:
                         progress.setMaximum(total_size)
                     done = min(total_size, block_num * block_size)
                     progress.setValue(done)

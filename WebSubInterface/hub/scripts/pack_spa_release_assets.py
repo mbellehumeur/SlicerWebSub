@@ -41,7 +41,8 @@ EXCLUDED_DIR_NAMES = {
     ".pytest_cache",
     "node_modules",
 }
-EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".map"}
+# Keep scripts/binaries out of the floating spa-clients release zip.
+EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".py", ".pyw", ".map", ".exe", ".dll", ".so", ".dylib"}
 EXCLUDED_FILE_NAMES = {".DS_Store", "Thumbs.db"}
 
 

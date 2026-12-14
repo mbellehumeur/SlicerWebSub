@@ -13,6 +13,7 @@ SCRIPTS = (
     PYTHON_ROOT / "hub" / "smoke_hub_http.py",
     PYTHON_ROOT / "python_client" / "smoke_client_pubsub.py",
     PYTHON_ROOT / "image_display" / "test_imaging_study_context.py",
+    PYTHON_ROOT / "image_display" / "test_scene_ops.py",
     PYTHON_ROOT / "python_client" / "test_event_names.py",
 )
 

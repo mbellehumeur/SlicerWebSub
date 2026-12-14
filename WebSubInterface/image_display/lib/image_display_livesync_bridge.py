@@ -149,12 +149,36 @@ async def handle_scene_update(
     client: Any,
     message: Dict[str, Any],
 ) -> None:
-    """Handle inbound Hub scene-update (LiveSync wire)."""
+    """Handle inbound Hub scene-update (IRA/OHIF scene ops + LiveSync host)."""
     event = message.get("event") if isinstance(message.get("event"), dict) else {}
     context = event.get("context")
+
+    # Shared IRA/OHIF dialect: { key: "scene"|"sceneUpdate", resource: { ops } }.
+    from image_display_scene_ops import (
+        apply_scene_update_ops,
+        ops_from_scene_update_context,
+    )
+
+    scene_ops = ops_from_scene_update_context(context)
+    if scene_ops:
+        try:
+            applied = await connection.run_on_main_thread(
+                lambda: apply_scene_update_ops(connection, scene_ops)
+            )
+            LOGGER.info(
+                "scene-update scene ops applied=%s count=%s",
+                applied,
+                len(scene_ops),
+            )
+        except Exception as exc:
+            LOGGER.warning("scene-update scene ops apply failed: %s", exc)
+
     wire = _wire_from_scene_update_context(context)
     if not isinstance(wire, dict):
-        LOGGER.debug("scene-update ignored: no livesync wire resource")
+        if not scene_ops:
+            LOGGER.debug(
+                "scene-update ignored: no scene ops and no livesync wire resource"
+            )
         return
 
     op = str(wire.get("op") or "").strip()

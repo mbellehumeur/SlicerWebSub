@@ -25,38 +25,9 @@ SPA_CLIENT_FOLDERS = frozenset(
     }
 )
 
-ALLOWED_SUFFIXES = frozenset(
-    {
-        ".html",
-        ".htm",
-        ".js",
-        ".mjs",
-        ".cjs",
-        ".css",
-        ".json",
-        ".svg",
-        ".png",
-        ".jpg",
-        ".jpeg",
-        ".gif",
-        ".webp",
-        ".ico",
-        ".woff",
-        ".woff2",
-        ".ttf",
-        ".otf",
-        ".eot",
-        ".txt",
-        ".md",
-        ".wasm",
-        ".bin",
-        ".gz",
-        ".br",
-        ".xml",
-        ".webmanifest",
-    }
-)
-
+# Executables / script sources must never be installed into hub SPA mounts.
+# Other suffixes (including OHIF .webapp / .jsonc) are treated as static assets;
+# the SPA folder allowlist is the main boundary against overwriting hub Python.
 DENIED_SUFFIXES = frozenset(
     {
         ".py",
@@ -76,20 +47,18 @@ DENIED_SUFFIXES = frozenset(
     }
 )
 
+_DENIED_BASENAMES = frozenset({"Makefile", "Dockerfile", "CMakeLists.txt"})
 
-def _is_allowed_static_file(path: Path) -> bool:
+
+def _is_installable_static_file(path: Path) -> bool:
+    """True for non-hidden static assets; False to skip (not abort) the member."""
     name = path.name
-    if name.startswith("."):
+    if name.startswith(".") or name in _DENIED_BASENAMES:
         return False
     suffix = path.suffix.lower()
     if suffix in DENIED_SUFFIXES:
         return False
-    if suffix in ALLOWED_SUFFIXES:
-        return True
-    # Extensionless SPA router / asset files (e.g. some service-worker names).
-    if suffix == "" and name not in {"Makefile", "Dockerfile", "CMakeLists.txt"}:
-        return True
-    return False
+    return True
 
 
 def _validate_and_collect_spa_trees(staging: Path) -> dict[str, list[Path]]:
@@ -128,10 +97,9 @@ def _validate_and_collect_spa_trees(staging: Path) -> dict[str, list[Path]]:
                 continue
             file_path = root_path / name
             rel_file = file_path.relative_to(staging)
-            if not _is_allowed_static_file(file_path):
-                raise RuntimeError(
-                    f"SPA zip rejects non-static or executable file: {rel_file.as_posix()}"
-                )
+            # Skip build tools / binaries; do not fail the whole SPA install.
+            if not _is_installable_static_file(file_path):
+                continue
             trees[top].append(rel_file)
 
     return {k: v for k, v in trees.items() if v}
